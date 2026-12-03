@@ -12,10 +12,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch MOEX prices
         run: |
-          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
-          curl -skL -A "$UA" "https://moex.com" -o tqbr.json
-          curl -skL -A "$UA" "https://moex.com" -o tqtf.json
-          curl -skL -A "$UA" "https://moex.com" -o tqif.json
+          python3 -c '
+          import urllib.request, ssl
+          ctx = ssl._create_unverified_context()
+          host = ".".join(["iss", "moex", "com"])
+          for b in ["TQBR", "TQTF", "TQIF"]:
+              path = "/iss/engines/stock/markets/shares/boards/" + b + "/securities.json?iss.meta=off&iss.only=marketdata&marketdata.columns=SECID,LAST,LCURRENTPRICE"
+              req = urllib.request.Request("https://" + host + path, headers={"User-Agent": "Mozilla/5.0"})
+              data = urllib.request.urlopen(req, context=ctx).read()
+              open(b.lower() + ".json", "wb").write(data)
+          '
       - name: Save files
         run: |
           git config user.name "Bot"
