@@ -13,14 +13,42 @@ jobs:
       - name: Fetch MOEX prices
         run: |
           python3 -c '
-          import urllib.request, ssl
+          import urllib.request, ssl, json
           ctx = ssl._create_unverified_context()
           host = ".".join(["iss", "moex", "com"])
-          for b in ["TQBR", "TQTF", "TQIF"]:
-              path = "/iss/engines/stock/markets/shares/boards/" + b + "/securities.json?iss.meta=off&iss.only=marketdata&marketdata.columns=SECID,LAST,LCURRENTPRICE"
+          
+          def get_json(path):
               req = urllib.request.Request("https://" + host + path, headers={"User-Agent": "Mozilla/5.0"})
-              data = urllib.request.urlopen(req, context=ctx).read()
-              open(b.lower() + ".json", "wb").write(data)
+              return json.loads(urllib.request.urlopen(req, context=ctx).read().decode("utf-8"))
+
+          prices = {}
+
+          # 1. Акции (TQBR), БПИФ (TQTF), ЗПИФ (TQIF)
+          for b in ["TQBR", "TQTF", "TQIF"]:
+              j = get_json("/iss/engines/stock/markets/shares/boards/" + b + "/securities.json?iss.meta=off&iss.only=marketdata&marketdata.columns=SECID,LAST,LCURRENTPRICE")
+              for r in j["marketdata"]["data"]:
+                  p = r[1] if r[1] is not None else r[2]
+                  if p is not None:
+                      prices[r[0]] = p
+
+          # 2. Облигации (TQCB, TQOB) — переводим % в рубли по номиналу (FACEVALUE)
+          for b in ["TQCB", "TQOB"]:
+              j = get_json("/iss/engines/stock/markets/bonds/boards/" + b + "/securities.json?iss.meta=off&iss.only=securities,marketdata&securities.columns=SECID,FACEVALUE&marketdata.columns=SECID,LAST,LCURRENTPRICE")
+              faces = {r[0]: (r[1] or 1000) for r in j["securities"]["data"]}
+              for r in j["marketdata"]["data"]:
+                  pct = r[1] if r[1] is not None else r[2]
+                  if pct is not None:
+                      prices[r[0]] = round(pct * faces.get(r[0], 1000) / 100.0, 4)
+
+          # 3. Драгметаллы (GLDRUB_TOM -> GLD, SLVRUB_TOM -> SLV)
+          j_cur = get_json("/iss/engines/currency/markets/selt/boards/CETS/securities.json?iss.meta=off&iss.only=marketdata&marketdata.columns=SECID,LAST,LCURRENTPRICE")
+          for r in j_cur["marketdata"]["data"]:
+              if r[0] in ["GLDRUB_TOM", "SLVRUB_TOM"]:
+                  p = r[1] if r[1] is not None else r[2]
+                  if p is not None:
+                      prices[r[0][:3]] = p
+
+          open("all_prices.json", "w", encoding="utf-8").write(json.dumps(prices))
           '
       - name: Save files
         run: |
