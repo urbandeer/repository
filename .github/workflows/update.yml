@@ -14,6 +14,8 @@ jobs:
         run: |
           python3 -c '
           import urllib.request, ssl, json
+          from datetime import datetime, timezone, timedelta
+
           ctx = ssl._create_unverified_context()
           host = ".".join(["iss", "moex", "com"])
           
@@ -23,6 +25,10 @@ jobs:
 
           prices = {}
 
+          # Сохраняем время в формате dd/mm/yy hh:mm (МСК)
+          msk_time = datetime.now(timezone(timedelta(hours=3))).strftime("%d/%m/%y %H:%M")
+          prices["_UPDATED_AT_"] = msk_time
+
           # 1. Акции (TQBR), БПИФ (TQTF), ЗПИФ (TQIF)
           for b in ["TQBR", "TQTF", "TQIF"]:
               j = get_json("/iss/engines/stock/markets/shares/boards/" + b + "/securities.json?iss.meta=off&iss.only=marketdata&marketdata.columns=SECID,LAST,LCURRENTPRICE")
@@ -31,7 +37,7 @@ jobs:
                   if p is not None:
                       prices[r[0]] = p
 
-          # 2. Облигации (TQCB, TQOB) — переводим % в рубли по номиналу (FACEVALUE)
+          # 2. Облигации (TQCB, TQOB) — переводим % в рубли по номиналу
           for b in ["TQCB", "TQOB"]:
               j = get_json("/iss/engines/stock/markets/bonds/boards/" + b + "/securities.json?iss.meta=off&iss.only=securities,marketdata&securities.columns=SECID,FACEVALUE&marketdata.columns=SECID,LAST,LCURRENTPRICE")
               faces = {r[0]: (r[1] or 1000) for r in j["securities"]["data"]}
